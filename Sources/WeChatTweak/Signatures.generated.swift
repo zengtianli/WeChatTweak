@@ -4,6 +4,7 @@
 extension RevokeLocator {
     static let offCbz: UInt64 = 0x270
     static let signatures: [Signature] = [
+        Signature(name: "4.2.1 (270627)", builds: "270627", cbzHex: "60060034", branchHex: "33000014", delta: 0x3d8, strX0Hex: "60E600F9", strXzrHex: "7FE600F9", field: 0x1c8),
         Signature(name: "4.2.0 (270388+)", builds: "270388-270390", cbzHex: "40100034", branchHex: "82000014", delta: 0x7c8, strX0Hex: "60E600F9", strXzrHex: "7FE600F9", field: 0x1c8),
         Signature(name: "4.1.13 (269574+)", builds: "269574-269626", cbzHex: "40100034", branchHex: "82000014", delta: 0x7a0, strX0Hex: "60E600F9", strXzrHex: "7FE600F9", field: 0x1c8),
         Signature(name: "4.1.12 (269332-269341)", builds: "269332-269341", cbzHex: "40100034", branchHex: "82000014", delta: 0x7a0, strX0Hex: "60CE00F9", strXzrHex: "7FCE00F9", field: 0x198),

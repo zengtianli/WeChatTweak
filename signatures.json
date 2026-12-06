@@ -1,7 +1,18 @@
 {
-  "_comment": "parseRevokeXML 几何签名表（SSOT）。两个定位器都从这里派生：tools/locate_revoke.py 直接读；Swift 侧由 tools/gen_signatures.py 生成 Sources/WeChatTweak/Signatures.generated.swift（测试 SignaturesSyncTests 校验二者一致）。字节串按 config.json 口径大端书写。cbz 在入口 E+0x270；keeptip 点 = 静默点 + delta。新一代只改本文件并重跑 gen_signatures.py。",
+  "_comment": "parseRevokeXML 几何签名表（SSOT）。两个定位器都从这里派生：tools/locate_revoke.py 直接读；Swift 侧由 tools/gen_signatures.py 生成 Sources/WeChatTweak/Signatures.generated.swift（测试 SignaturesSyncTests 校验二者一致）。字节串按 config.json 口径大端书写。cbz 在入口 E+0x270；keeptip 点 = 静默点 + delta。新一代只改本文件并重跑 gen_signatures.py。off_cbz 只影响 locate_revoke.py 打印的入口 E 和 stp 序言弱校验，不参与补丁点计算（Swift 侧不读它）；某一代的静默点不在 E+0x270 时用该代的 off_cbz 覆盖。",
   "off_cbz": "0x270",
   "generations": [
+    {
+      "name": "4.2.1 (270627)",
+      "builds": "270627",
+      "cbz": "60060034",
+      "b": "33000014",
+      "delta": "0x3d8",
+      "str_x0": "60E600F9",
+      "str_xzr": "7FE600F9",
+      "field": "0x1c8",
+      "off_cbz": "0x1b8"
+    },
     {
       "name": "4.2.0 (270388+)",
       "builds": "270388-270390",
