@@ -1,4 +1,5 @@
-// WeChat 4.2.1 / build 270627 / arm64 only.
+// WeChat 4.2.1 / build 270627 / arm64 only. Build 270688 (4.2.1.96) uses the same
+// payload at 0x555c8a0: hook 0x4249438, return 0x424943c.
 //
 // config.json branches from 0x41326c8 here. The final instruction returns to
 // 0x41326cc. This routine replaces the parser's `eor w19, w20, #1` at the hook

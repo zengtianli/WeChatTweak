@@ -1,8 +1,9 @@
-"""Emulate the 270416 keeptip self-recall cave on real recall-XML shapes.
+"""Emulate the keeptip self-recall cave of one build on real recall-XML shapes.
 
-Loads the cave bytes from config.json at 0x5894af8, sets x19 (message struct with
+Usage: emu_cave.py <config.json> asm|<hex file> [build]   (build defaults to 270416)
+Loads the cave bytes of that build from config.json, sets x19 (message struct with
 newmsgid at +0x1c8), x20 (parser status) and x21 (libc++ std::string), runs until
-the final `b 0x4667700`, and reports whether newmsgid was kept and w19 = w20 ^ 1.
+the final branch back to the hook site, and reports whether newmsgid was kept and w19 = w20 ^ 1.
 """
 import json
 import struct
@@ -13,15 +14,16 @@ from unicorn.arm64_const import (UC_ARM64_REG_X19, UC_ARM64_REG_X20, UC_ARM64_RE
                                  UC_ARM64_REG_PC, UC_ARM64_REG_SP)
 
 config_path, which = sys.argv[1], sys.argv[2]  # which: "asm" or an alternative hex file
+BUILD = sys.argv[3] if len(sys.argv) > 3 else "270416"
+CAVE, RET = {"270416": (0x5894AF8, 0x4667700), "270627": (0x528FB58, 0x41326CC),
+             "270688": (0x555C8A0, 0x424943C)}[BUILD]
 cfg = json.load(open(config_path))
-v = [x for x in cfg if x["version"] == "270416"][0]
+v = [x for x in cfg if x["version"] == BUILD][0]
 kt = [t for t in v["targets"] if t["identifier"] == "revoke-keeptip"][0]
-cave = bytes.fromhex([e for e in kt["entries"] if e["addr"] == "5894af8"][0]["asm"])
+cave = bytes.fromhex([e for e in kt["entries"] if int(e["addr"], 16) == CAVE][0]["asm"])
 if which != "asm":
     cave = bytes.fromhex(open(which).read().strip())
 
-CAVE = 0x5894AF8
-RET = 0x4667700
 PAGE = 0x1000
 code_base = CAVE & ~(PAGE - 1)
 STRUCT, STR_OBJ, HEAP, STACK = 0x10000000, 0x20000000, 0x30000000, 0x40000000
