@@ -40,11 +40,14 @@ def _le_word(hexbe):
 
 def load_generations(path=SIGNATURES_JSON):
     doc = json.load(open(path, encoding="utf-8"))
+    off_cbz = int(doc["off_cbz"], 16)
     gens = []
     for g in doc["generations"]:
         g = dict(g)
         g["delta"] = int(g["delta"], 16)
         g["field"] = int(g["field"], 16)
+        # 静默点相对入口 E 的偏移；某一代不在 E+0x270 时用该代自己的 off_cbz 覆盖。
+        g["off_cbz"] = int(g.get("off_cbz", doc["off_cbz"]), 16)
         g["cbz_word"] = _le_word(g["cbz"])
         g["b_word"] = _le_word(g["b"])
         g["str_masked"] = _le_word(g["str_x0"]) & STR_RT_MASK
@@ -54,7 +57,7 @@ def load_generations(path=SIGNATURES_JSON):
         gens.append(g)
     if not gens:
         raise SystemExit("signatures.json 里没有任何一代签名")
-    return int(doc["off_cbz"], 16), gens
+    return off_cbz, gens
 
 
 OFF_CBZ, GENERATIONS = load_generations()
@@ -186,8 +189,9 @@ def main():
     va = fileoff_to_va(segs, fo)
     if va is None:
         raise SystemExit("命中偏移 0x%x 不在任何段内，异常。" % fo)
-    entry_e = va - OFF_CBZ
-    stp_ok = is_stp_prologue(sl, fo - OFF_CBZ)
+    off_cbz = gen["off_cbz"]
+    entry_e = va - off_cbz
+    stp_ok = is_stp_prologue(sl, fo - off_cbz)
 
     va_tip = va + DELTA
     str_word = struct.unpack("<I", sl[fo + DELTA:fo + DELTA + 4])[0]
@@ -198,8 +202,8 @@ def main():
     print("微信构建号 (CFBundleVersion): %s" % (build or "未知（用 --app 指向 App 可自动读取）"))
     print("命中签名代:                   %s（newmsgid 字段 [x19,#0x%x]）" % (gen["name"], gen["field"]))
     print("parseRevokeXML 入口 E:        0x%x" % entry_e)
-    print("silent 补丁点 VA (E+0x270):   0x%x  原字节 %s → 写 %s" % (va, gen["cbz"], PATCH_ASM))
-    print("keeptip 补丁点 VA (E+0x%x):  0x%x  当前字节 %s（%s）" % (OFF_CBZ + DELTA, va_tip, str_hex, str_state))
+    print("silent 补丁点 VA (E+0x%x):   0x%x  原字节 %s → 写 %s" % (off_cbz, va, gen["cbz"], PATCH_ASM))
+    print("keeptip 补丁点 VA (E+0x%x):  0x%x  当前字节 %s（%s）" % (off_cbz + DELTA, va_tip, str_hex, str_state))
     print("入口 stp 序言弱校验:          %s" % ("通过" if stp_ok else "未匹配（仅提示，不影响双点签名唯一命中）"))
     print()
 
