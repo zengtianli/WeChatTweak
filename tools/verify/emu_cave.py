@@ -16,7 +16,7 @@ from unicorn.arm64_const import (UC_ARM64_REG_X19, UC_ARM64_REG_X20, UC_ARM64_RE
 config_path, which = sys.argv[1], sys.argv[2]  # which: "asm" or an alternative hex file
 BUILD = sys.argv[3] if len(sys.argv) > 3 else "270416"
 CAVE, RET = {"270416": (0x5894AF8, 0x4667700), "270627": (0x528FB58, 0x41326CC),
-             "270688": (0x555C8A0, 0x424943C)}[BUILD]
+             "270688": (0x555C8A0, 0x424943C), "270690": (0x5562260, 0x424EB7C)}[BUILD]
 cfg = json.load(open(config_path))
 v = [x for x in cfg if x["version"] == BUILD][0]
 kt = [t for t in v["targets"] if t["identifier"] == "revoke-keeptip"][0]
