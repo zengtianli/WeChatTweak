@@ -14,6 +14,7 @@ struct Command {
         case revokeUnavailable(version: String)
         case nothingApplied([String])
         case restoreUnavailable(version: String, targets: [String])
+        case updateOriginalsUnavailable(backup: String)
 
         var errorDescription: String? {
             switch self {
@@ -27,6 +28,8 @@ struct Command {
                     or curate it into config.json first:
                         python3 tools/locate_revoke.py --append && swift build -c release
                     """
+            case let .updateOriginalsUnavailable(backup):
+                return "the updater's original code is unknown: \(backup) is missing or was made after patching. Reinstall WeChat from https://mac.weixin.qq.com to get its updater back."
             case let .restoreUnavailable(version, targets):
                 return """
                     Cannot restore WeChat build \(version): config.json records no original bytes for \
@@ -295,8 +298,21 @@ struct Command {
     /// Fails loudly — never partially — when a target carries no `expected` at all: those
     /// five WeChat 3.8.x builds predate the bookkeeping, so there is no original to write
     /// back and a guess would corrupt someone's WeChat.
+    ///
+    /// A 4.x build without a curated `update` target got its updater points from the live locator.
+    /// Those are undone too, with the originals read from the backup `patch` made before writing.
     @discardableResult
     static func restore(app: URL, config: Config) throws -> [String] {
+        try restoreFeatures(app: app, config: config).touched
+    }
+
+    struct RestoreOutcome {
+        var touched: [String] = []
+        /// Why the update block is still in place, when it had to be left alone.
+        var updateSkipped: String?
+    }
+
+    static func restoreFeatures(app: URL, config: Config) throws -> RestoreOutcome {
         let missing = config.targets
             .filter { $0.entries.contains { $0.expected.isEmpty } }
             .map(\.identifier)
@@ -304,9 +320,18 @@ struct Command {
             throw Error.restoreUnavailable(version: config.version, targets: missing)
         }
 
+        var outcome = RestoreOutcome()
+        var targets = config.targets
+        do {
+            if let located = try locatedUpdateRestoreTarget(app: app, config: config) { targets.append(located) }
+        } catch {
+            // Independent features: anti-revoke still goes back, and the reason is reported.
+            outcome.updateSkipped = error.localizedDescription
+        }
+
         var entriesByBinary: [String: [Config.Entry]] = [:]
         var binaryOrder: [String] = []
-        for target in config.targets {
+        for target in targets {
             let relative = target.binary ?? Command.defaultBinary
             let inverted = try target.entries.map { entry -> Config.Entry in
                 let pristine = entry.expected[0]
@@ -346,14 +371,13 @@ struct Command {
             entriesByBinary[relative] = combined
         }
 
-        var patched: [String] = []
         for relative in binaryOrder {
             // Restoring uses expected originals already captured in config.json;
             // it must not create a new backup of the patched image.
             try Patcher.patch(binary: app.appendingPathComponent(relative), entries: entriesByBinary[relative]!)
-            patched.append(relative)
+            outcome.touched.append(relative)
         }
-        return patched
+        return outcome
     }
 
     /// Derives a `revoke-keeptip` target by scanning the binary for the revoke code
@@ -392,6 +416,28 @@ struct Command {
 
     /// Re-sign after patching. See `Resigner.swift` for why this is more than
     /// `codesign --deep --sign -` (App Sandbox + Hardened Runtime + Team-ID entitlements).
+    /// The updater points `patch` located live and overwrote, as entries whose `expected` is the
+    /// original code. nil when there is nothing to undo: a curated or 3.x build, an updater that
+    /// cannot be located (then it was never patched either), or one that is still pristine.
+    /// The patched code no longer says what was there, so the originals come from the versioned
+    /// backup, and only where that image has the same method at the same address, unpatched.
+    private static func locatedUpdateRestoreTarget(app: URL, config: Config) throws -> Config.Target? {
+        guard Command.isWeChat4(config), !config.targets.contains(where: { Command.isUpdateTarget($0.identifier) }) else { return nil }
+        let binary = app.appendingPathComponent(Command.dylibBinary)
+        guard let hits = try? UpdateLocator.locate(binary: binary) else { return nil }
+        let patched = hits.filter(\.alreadyPatched)
+        guard !patched.isEmpty else { return nil }
+        let backup = URL(fileURLWithPath: binary.path + "." + config.version + ".bak")
+        let originals = (try? UpdateLocator.locate(binary: backup))?.filter { !$0.alreadyPatched } ?? []
+        let entries = try patched.map { hit -> Config.Entry in
+            guard let original = originals.first(where: { $0.method == hit.method && $0.va == hit.va }) else {
+                throw Error.updateOriginalsUnavailable(backup: backup.path)
+            }
+            return original.entry
+        }
+        return Config.Target(identifier: Command.updateIdentifier, entries: entries, binary: Command.dylibBinary)
+    }
+
     static func resign(app: URL, patchedBinaries: [String] = [], signing: SigningMode = .local, cloneIdentifier: String? = nil, resetGrants: Bool = true) async throws {
         Resigner.cloneIdentifier = cloneIdentifier
         defer { Resigner.cloneIdentifier = nil }

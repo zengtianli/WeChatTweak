@@ -130,4 +130,50 @@ final class RestoreTests: XCTestCase {
         // Still patched — nothing was written.
         XCTAssertEqual(try MachOFixture.word(at: plant, in: binary(in: app)), MachOFixture.word("82000014"))
     }
+
+    // MARK: update points located live (no curated `update` target)
+
+    /// A 4.x bundle patched through `Command.patchFeatures`, the way the GUI does it.
+    private func locatedBundle() throws -> (app: URL, dylib: URL, config: Config, original: Data) {
+        let fx = try ObjCFixture.write(className: UpdateLocator.className, methods: ObjCFixture.pristineUpdateMethods())
+        let app = FileManager.default.temporaryDirectory
+            .appendingPathComponent("wechattweak-located-\(UUID().uuidString).app")
+        let dylib = app.appendingPathComponent(Command.dylibBinary)
+        try FileManager.default.createDirectory(at: dylib.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.moveItem(at: fx.url, to: dylib)
+        let original = try Data(contentsOf: dylib)
+        let prologue = String(format: "%08X", ObjCFixture.stpPrologue.byteSwapped)
+        let entry = try Config.Entry(arch: .arm64, addr: try XCTUnwrap(fx.imps["sparkleUpdater"]),
+                                     asmHex: "C0035FD6", expectedHex: [prologue])
+        let config = Config(version: "269626", targets: [Config.Target(identifier: "revoke", entries: [entry], binary: Command.dylibBinary)])
+        let outcome = try Command.patchFeatures(app: app, config: config, hostArch: .arm64)
+        XCTAssertNotNil(outcome.applied[.updateBlock])
+        XCTAssertTrue(try UpdateLocator.locate(binary: dylib).allSatisfy(\.alreadyPatched))
+        return (app, dylib, config, original)
+    }
+
+    func testRestoreUndoesLiveLocatedUpdateBlock() throws {
+        let (app, dylib, config, original) = try locatedBundle()
+        defer { try? FileManager.default.removeItem(at: app) }
+        let outcome = try Command.restoreFeatures(app: app, config: config)
+        XCTAssertNil(outcome.updateSkipped)
+        XCTAssertEqual(try Data(contentsOf: dylib), original)
+        XCTAssertEqual(try Command.restore(app: app, config: config), [Command.dylibBinary])
+        XCTAssertEqual(try Data(contentsOf: dylib), original)
+    }
+
+    /// No backup, or one of an already patched image: never guess; anti-revoke still goes back.
+    func testRestoreReportsUpdateBlockItCannotUndo() throws {
+        let (app, dylib, config, _) = try locatedBundle()
+        defer { try? FileManager.default.removeItem(at: app) }
+        let backup = URL(fileURLWithPath: dylib.path + ".269626.bak")
+        try FileManager.default.removeItem(at: backup)
+        try FileManager.default.copyItem(at: dylib, to: backup)
+        let outcome = try Command.restoreFeatures(app: app, config: config)
+        XCTAssertNotNil(outcome.updateSkipped)
+        XCTAssertTrue(try UpdateLocator.locate(binary: dylib).allSatisfy(\.alreadyPatched))
+        XCTAssertEqual(try Patcher.inspect(binary: dylib, entries: config.targets[0].entries).first?.state, .pristine)
+        try FileManager.default.removeItem(at: backup)
+        XCTAssertNotNil(try Command.restoreFeatures(app: app, config: config).updateSkipped)
+    }
 }

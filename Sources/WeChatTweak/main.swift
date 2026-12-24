@@ -187,18 +187,24 @@ extension Tweak {
             }
             print("Matched config: build \(config.version), targets: \(config.targets.map(\.identifier).joined(separator: ", "))")
 
+            var updateSkipped: String?
             do {
-                let restored = try Command.restore(app: options.app, config: config)
+                let outcome = try Command.restoreFeatures(app: options.app, config: config)
+                updateSkipped = outcome.updateSkipped
                 print("Done!")
 
                 print("------ Resign ------")
-                try await Command.resign(app: options.app, patchedBinaries: restored, signing: options.signing)
+                try await Command.resign(app: options.app, patchedBinaries: outcome.touched, signing: options.signing)
             } catch {
                 WriteAccess.summaryLines(error, app: options.app).forEach { print($0) }
                 throw error
             }
             print("Done!")
-            print("WeChat is back to stock. Its auto-updater is live again, so the next update will land normally.")
+            if let updateSkipped {
+                print("Anti-revoke is undone, but the update block is still in place — \(updateSkipped)")
+            } else {
+                print("WeChat is back to stock. Its auto-updater is live again, so the next update will land normally.")
+            }
 
             Darwin.exit(EXIT_SUCCESS)
         }
