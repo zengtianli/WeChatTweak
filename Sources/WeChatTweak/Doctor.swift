@@ -87,8 +87,10 @@ struct Doctor {
         /// `patched` / `pristine` / `unknown` / nil when the build has no such target.
         var antiRevokeSilent: String?
         var antiRevokeKeeptip: String?
+        /// `patched`: `open -n` starts a second WeChat from this same bundle. nil without such a target.
+        var multiInstance: String?
         /// Anti-revoke variants (`silent` / `keeptip`) that have patch points for `hostArch` in this
-        /// build. Intel currently has keeptip only; a caller must not offer what is not listed.
+        /// build. Older Intel builds have keeptip only; a caller must not offer what is not listed.
         var availableVariants: [String]
         /// Also `notApplicable` (App Store install / 3.x build without updater patch points) and
         /// `unavailable` (the updater could not be located); the reason is in `updateSource`.
@@ -214,7 +216,7 @@ struct Doctor {
         lines.append("Sparkle:      SUEnableAutomaticChecks=\(sparkle["SUEnableAutomaticChecks"]!) SUAutomaticallyUpdate=\(sparkle["SUAutomaticallyUpdate"]!) SULastCheckTime=\(sparkle["SULastCheckTime"]!)")
 
         // 6. patch state
-        var silent: Patcher.State?, keeptip: Patcher.State?, update: Patcher.State?
+        var silent: Patcher.State?, keeptip: Patcher.State?, update: Patcher.State?, multi: Patcher.State?
         var updateSource = "config.json"
         var updateNotApplicable = false
         var updateUnavailable = false
@@ -239,6 +241,7 @@ struct Doctor {
             }
             silent = state(of: Command.silentRevokeIdentifier)
             keeptip = state(of: Command.keeptipRevokeIdentifier)
+            multi = state(of: Command.multiInstanceIdentifier)
             update = state(of: Command.updateIdentifier)
             if archMissing.contains(Command.updateIdentifier) || (update == nil && Command.isWeChat4(config) && hostArch != .arm64) {
                 // The live locator below reads arm64 code only.
@@ -363,6 +366,7 @@ struct Doctor {
             entitlementKeyCount: mainEnts?.count ?? 0,
             antiRevokeSilent: silent?.rawValue,
             antiRevokeKeeptip: keeptip?.rawValue,
+            multiInstance: multi?.rawValue,
             availableVariants: [(PatchVariant.keeptip, Command.keeptipRevokeIdentifier), (PatchVariant.silent, Command.silentRevokeIdentifier)]
                 .filter { pair in config.map { Command.supports(hostArch, $0.targets.filter { $0.identifier == pair.1 }) } ?? false }
                 .map(\.0.rawValue),

@@ -49,6 +49,8 @@ struct Command {
     /// (updaters, multi-instance) are always applied regardless of variant.
     static let silentRevokeIdentifier = "revoke"
     static let keeptipRevokeIdentifier = "revoke-keeptip"
+    /// Lifts the single-instance check, so that `open -n` starts a second WeChat from the same bundle.
+    static let multiInstanceIdentifier = "multiInstance"
     /// 4.x: one target with all eight update patch points (fzlzjerry's naming).
     static let updateIdentifier = "update"
     /// 3.8.x (upstream config): the same XAppUpdateManager methods, one target each, in the main binary.
