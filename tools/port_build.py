@@ -102,6 +102,23 @@ def intel_point(sl):
     return hits[0]
 
 
+def intel_silent(sl, keeptip):
+    """The Intel twin of the arm64 `cbz w0`: `call isRevoke; test al,al; je next`, where `next` asks the
+    sibling predicate the same way. `je rel8` -> `jmp rel8` is the same two bytes."""
+    start = max(sl.rfind(pad + b"\x55\x48\x89\xe5", 0, keeptip) for pad in (b"\xc3", b"\x90", b"\xcc", b"\x00", b"\x0b")) + 1
+    call = lambda at: at + 5 + struct.unpack("<i", sl[at + 1:at + 5])[0]
+    hits = []
+    for m in re.finditer(rb"\xe8....\x84\xc0\x74([\x00-\x7f])", sl[start:keeptip], re.S):
+        je = start + m.start() + 7
+        nxt = sl[je + 2 + m.group(1)[0]:][:16]
+        n = re.match(rb"(?:\x48\x89.|\x4c\x89.)\xe8....\x84\xc0(?:\x74|\x0f\x84)", nxt, re.S)
+        if n and 0 < call(je + 2 + m.group(1)[0] + 3) - call(start + m.start()) <= 0x80:
+            hits.append(je)
+    if len(hits) != 1:
+        raise SystemExit(f"Intel silent candidates: {[hex(h) for h in hits]}")
+    return hits[0]
+
+
 def derive(app, payload):
     """payload = cave bytes without the final branch."""
     sl = slices(app)
@@ -121,6 +138,9 @@ def derive(app, payload):
     silent = a[cbz:cbz + 4].hex().upper()
     skip = struct.pack("<I", 0x14000000 | (0x34000660 >> 5 & 0x7FFFF)).hex().upper()
     ip = intel_point(x)
+    ij = intel_silent(x, ip)
+    je, call = x[ij:ij + 2].hex().upper(), x[ip:ip + 5].hex().upper()
+    jmp, clear = "EB" + je[2:], "31C0909090"
     rules = locate_update.load_rules()
     upd = []
     for arch in ("arm64", "x86_64"):
@@ -129,11 +149,12 @@ def derive(app, payload):
     entry = {"version": build, "targets": [
         {"identifier": "revoke", "binary": "Contents/Resources/wechat.dylib", "entries": [
             e(cbz, silent, skip), e(st, [STR_X0, STR_XZR], STR_X0),
-            e(hook, [orig, jump], orig), e(cave, [zero, code], zero)]},
+            e(hook, [orig, jump], orig), e(cave, [zero, code], zero),
+            e(ij, je, jmp, "x86_64"), e(ip, [call, clear], call, "x86_64")]},
         {"identifier": "revoke-keeptip", "binary": "Contents/Resources/wechat.dylib", "entries": [
             e(cbz, [silent, skip], silent), e(st, [STR_X0, STR_XZR], STR_X0),
             e(hook, orig, jump), e(cave, [zero, code], code),
-            e(ip, x[ip:ip + 5].hex().upper(), "31C0909090", "x86_64")]},
+            e(ij, [je, jmp], je, "x86_64"), e(ip, call, clear, "x86_64")]},
         {"identifier": "update", "binary": "Contents/Resources/wechat.dylib", "entries": upd}]}
     return entry, a, dict(entry=cbz - ENTRY_TO_CBZ, hook=hook, cave=cave, run=(start, end), caves=caves[:4])
 

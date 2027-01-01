@@ -15,12 +15,23 @@ from unicorn.arm64_const import (UC_ARM64_REG_X19, UC_ARM64_REG_X20, UC_ARM64_RE
 
 config_path, which = sys.argv[1], sys.argv[2]  # which: "asm" or an alternative hex file
 BUILD = sys.argv[3] if len(sys.argv) > 3 else "270416"
-CAVE, RET = {"270416": (0x5894AF8, 0x4667700), "270627": (0x528FB58, 0x41326CC),
-             "270688": (0x555C8A0, 0x424943C), "270690": (0x5562260, 0x424EB7C),
-             "270692": (0x5568620, 0x425457C)}[BUILD]
 cfg = json.load(open(config_path))
 v = [x for x in cfg if x["version"] == BUILD][0]
 kt = [t for t in v["targets"] if t["identifier"] == "revoke-keeptip"][0]
+arm = [e for e in kt["entries"] if e["arch"] == "arm64"]
+# The cave is the longest arm64 payload; the hook is the one entry that branches to it.
+CAVE = int(max(arm, key=lambda e: len(e["asm"]))["addr"], 16)
+
+
+def branch_target(e):
+    w = int.from_bytes(bytes.fromhex(e["asm"])[:4], "little")
+    off = (w & 0x3FFFFFF) - ((w & 0x2000000) << 1)
+    return int(e["addr"], 16) + off * 4 if w >> 26 == 0b000101 else None
+
+
+hooks = [int(e["addr"], 16) for e in arm if len(e["asm"]) == 8 and branch_target(e) == CAVE]
+assert len(hooks) == 1, f"no single hook into the cave for {BUILD}: {hooks}"
+RET = hooks[0] + 4
 cave = bytes.fromhex([e for e in kt["entries"] if int(e["addr"], 16) == CAVE][0]["asm"])
 if which != "asm":
     cave = bytes.fromhex(open(which).read().strip())
