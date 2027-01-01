@@ -86,30 +86,14 @@ extension Tweak {
             print("------ Patch ------")
             print("Variant: \(variant.rawValue)")
             print("Block auto-update: \(blockUpdate ? "yes" : "no (--no-block-update)")")
-            // Anti-revoke and the update block are applied independently; a feature that
-            // cannot be applied is listed in the summary, and the exit code stays 0 as long as
-            // something was applied (`doctor` reports the exact state afterwards).
-            let outcome = try Command.patchFeatures(
+            try await Command.patchBundle(
                 app: options.app,
                 config: config,
                 variant: variant,
                 autoLocate: autoLocate,
-                blockUpdate: blockUpdate
+                blockUpdate: blockUpdate,
+                signing: options.signing
             )
-            print("Done!")
-
-            print("------ Resign ------")
-            do {
-                try await Command.resign(
-                    app: options.app,
-                    patchedBinaries: outcome.touched,
-                    signing: options.signing
-                )
-            } catch {
-                WriteAccess.summaryLines(error, app: options.app).forEach { print($0) }
-                throw error
-            }
-            print("Done!")
 
             Darwin.exit(EXIT_SUCCESS)
         }
@@ -187,24 +171,7 @@ extension Tweak {
             }
             print("Matched config: build \(config.version), targets: \(config.targets.map(\.identifier).joined(separator: ", "))")
 
-            var updateSkipped: String?
-            do {
-                let outcome = try Command.restoreFeatures(app: options.app, config: config)
-                updateSkipped = outcome.updateSkipped
-                print("Done!")
-
-                print("------ Resign ------")
-                try await Command.resign(app: options.app, patchedBinaries: outcome.touched, signing: options.signing)
-            } catch {
-                WriteAccess.summaryLines(error, app: options.app).forEach { print($0) }
-                throw error
-            }
-            print("Done!")
-            if let updateSkipped {
-                print("Anti-revoke is undone, but the update block is still in place — \(updateSkipped)")
-            } else {
-                print("WeChat is back to stock. Its auto-updater is live again, so the next update will land normally.")
-            }
+            try await Command.restoreBundle(app: options.app, config: config, signing: options.signing)
 
             Darwin.exit(EXIT_SUCCESS)
         }

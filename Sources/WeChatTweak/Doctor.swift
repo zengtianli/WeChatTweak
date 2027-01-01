@@ -8,7 +8,7 @@
 //      (SIP on: AMFI kills a bundle whose entitlements were stripped; SIP off: it runs, which
 //      is exactly why a "works on my Mac" from an SIP-off machine proves nothing)
 //    · whether the bundle still carries its entitlements (an old resign flow stripped them)
-//    · whether sudo is needed (4.1.13+ bundles are user-owned)
+//    · whether sudo is needed (not for user-owned bundles, nor where a copy can be swapped in)
 //    · patch state of every relevant target: anti-revoke (silent / keeptip) and update block
 //  and then says the exact next command. Nothing here writes.
 //
@@ -67,13 +67,20 @@ struct Doctor {
         var configTargets: [String]
         var sip: SIP
         var running: Bool
-        /// false → the patch must run with sudo.
+        /// false → the patch must run with sudo. true also when the bundle belongs to root but can be
+        /// replaced by a patched copy without it (`writeMethod`): this is what callers ask for a password on.
         var writable: Bool
+        /// `inPlace` / `replace` (a patched copy is swapped in, see Replacement.swift) / `administrator`.
+        var writeMethod: WriteMethod
         /// What the filesystem itself puts in the way of a write (`WriteAccess.Blocker` raw values:
         /// needsAdmin / immutable / aclDeny / readOnlyVolume). Empty when nothing does. App Management
         /// (TCC) cannot be read without attempting a write, so it only ever appears in `patch` output.
+        /// No needsAdmin when `writeMethod` is `replace`; `writeAccess` still lists who owns what.
         var writeBlockers: [String]
         var writeAccess: [WriteAccess.Item]
+        /// Bundles a replacement left beside WeChat.app. `restore` puts back one that matches the
+        /// installed build; any other only takes space and can be deleted.
+        var keptOriginals: [KeptOriginal]
         var signature: String
         var entitlementsOK: Bool
         var entitlementKeyCount: Int
@@ -91,6 +98,12 @@ struct Doctor {
         var verdict: [String]
         /// The exact shell command this machine should run next, or nil when there is nothing to do.
         var nextCommand: String?
+
+        struct KeptOriginal: Encodable {
+            var path: String
+            var build: String?
+            var matchesInstalled: Bool
+        }
 
         /// Which variant is currently live, if any — `silent` / `keeptip` / nil.
         var activeVariant: String? {
@@ -136,9 +149,21 @@ struct Doctor {
         let running = Command.isRunning(app: app)
         lines.append("Running:      \(running ? "yes — quit it before patching" : "no")")
         let dylib = app.appendingPathComponent(Command.dylibBinary)
-        let writable = fm.isWritableFile(atPath: app.path) && (!fm.fileExists(atPath: dylib.path) || fm.isWritableFile(atPath: dylib.path))
-        lines.append("Writable:     \(writable ? "yes — no sudo needed" : "no — run patch with sudo")")
-        let access = WriteAccess.inspect(app: app)
+        var access = WriteAccess.inspect(app: app)
+        let method = Replacement.method(app: app, report: access)
+        let writable = method == .replace
+            || (fm.isWritableFile(atPath: app.path) && (!fm.fileExists(atPath: dylib.path) || fm.isWritableFile(atPath: dylib.path)))
+        if method == .replace {
+            access.blockers.removeAll { $0 == .needsAdmin }
+            let owners = Set(access.items.map(\.owner)).sorted().joined(separator: ", ")
+            lines.append("Writable:     not in place (owned by \(owners)), but no sudo needed — patch swaps in a patched copy and keeps the original beside it")
+        } else {
+            lines.append("Writable:     \(writable ? "yes — no sudo needed" : "no — run patch with sudo")")
+        }
+        let kept = Replacement.kept(beside: app)
+        for old in kept {
+            lines.append("Kept:         \(old.url.path) — \(old.build == version ? "the original of this build; restore puts it back" : "build \(old.build ?? "unknown"), no longer needed; delete it to free the space")")
+        }
         let accessAdvice = WriteAccess.advice(access, app: app)
         if !access.blockers.isEmpty {
             lines.append("Write access: \(access.codes)")
@@ -329,8 +354,10 @@ struct Doctor {
             sip: sip,
             running: running,
             writable: writable,
+            writeMethod: method,
             writeBlockers: access.blockers.map(\.rawValue),
             writeAccess: access.items,
+            keptOriginals: kept.map { .init(path: $0.url.path, build: $0.build, matchesInstalled: $0.build == version) },
             signature: signature,
             entitlementsOK: !stripped,
             entitlementKeyCount: mainEnts?.count ?? 0,
