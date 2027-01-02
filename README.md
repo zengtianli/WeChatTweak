@@ -81,7 +81,7 @@
 
 工具按 **构建号**（`CFBundleVersion`，即 `wechattweak versions` 打印的数字）匹配，不是营销版本号。
 
-2027-01-02：官网版 **4.2.2.13（270861）** 的 `keeptip`（Apple 芯片）换了做法：撤回提示紧贴在被撤回的那条消息下面，不再掉到聊天末尾（[WeChatUnrevoke #17](https://github.com/zengtianli/WeChatUnrevoke/issues/17)）。撤回通知里带着被撤消息的编号，补丁按它找到原消息，在原位插一行提示，原消息不删；本人撤回照旧由微信处理。打过旧补丁的，联网重新检查后再打一次即可。补丁和模拟测试在 `tools/patches/recall-mark-270861/`。Intel 和其他构建还是老样子。
+2027-01-02：官网版 **4.2.2.13（270861）** 的 `keeptip`（Apple 芯片）换了做法：撤回提示紧贴在被撤回的那条消息下面，不再掉到聊天末尾（[WeChatUnrevoke #17](https://github.com/zengtianli/WeChatUnrevoke/issues/17)）。撤回通知里带着被撤消息的编号，补丁按它找到原消息，在原位插一行提示，原消息不删；本人撤回照旧由微信处理。打过旧补丁的，联网退出并重开 WeChatUnrevoke 刷新补丁库，再点「补齐」即可。补丁和模拟测试在 `tools/patches/recall-mark-270861/`。Intel 和其他构建还是老样子。
 
 2027-01-01：补丁库新增官网版微信 **4.2.2** 的 2 个构建：**4.2.2.13（270861）** 和 4.2.2.7（270855），arm64 + Intel。解析函数和 270692 逐条一致，补丁点整体平移，条件补丁原样复用。同时 **Intel 首次有了 `silent`（静默）**，覆盖 270861、270855、270692：和 arm64 改的是同一处判断（`je` 改 `jmp`，2 字节）。官网 12-24 起提供 270861。联网退出并重开 WeChatUnrevoke 即可刷新补丁库。
 
