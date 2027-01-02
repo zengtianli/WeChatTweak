@@ -152,7 +152,8 @@ chk('view patched: tip at the end (today\'s behaviour) unchanged',view(True,L,(9
 chk('view patched: older than loaded range, not at top -> skipped as stock',view(True,L,(500,9),top=0) is None and view(False,L,(500,9),top=0) is None)
 # --- marker scanner vs the field-tested payload, random strings
 def old_self(text):
-    cfg=json.load(open(ROOT+'/config.json'))
+    import subprocess  # config.json now ships this patch; 82916b4 is the last commit with the payload it replaced
+    cfg=json.loads(subprocess.check_output(['git','-C',ROOT,'show','82916b4:config.json']))
     pl=[e for v in cfg if v['version']=='270861' for t in v['targets'] if t['identifier']=='revoke-keeptip' for e in t['entries'] if e['addr'].lower()=='5c06620'][0]['asm']
     return bytes.fromhex(pl)
 OLD=old_self('')
