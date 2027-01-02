@@ -524,26 +524,63 @@ struct Command {
     /// that no longer exists: System Settings keeps showing the switch ON while macOS denies
     /// (WeChatUnrevoke #13, "录屏权限未开启"). Clearing those dead entries lets WeChat ask again
     /// and the new grant is recorded against the current identity. Best-effort.
-    static func resetPrivacyGrants(app: URL) {
+    /// `applicationFolders` and `clear` are parameters for the tests only.
+    static func resetPrivacyGrants(app: URL,
+                                   applicationFolders: [URL] = Command.applicationFolders(),
+                                   clear: (_ service: String, _ bundleID: String) -> Bool = Command.clearGrant) {
         // Tests and experiments on a copy share the real WeChat's bundle id; don't touch its grants.
         if ProcessInfo.processInfo.environment["WECHATTWEAK_KEEP_PRIVACY_GRANTS"] == "1" {
             print("[resign] signature identity changed (privacy entries left alone: WECHATTWEAK_KEEP_PRIVACY_GRANTS=1)")
             return
         }
         guard let bundleID = Bundle(url: app)?.bundleIdentifier else { return }
-        let user = LocalIdentity.realUser()
-        var cleared: [String] = []
-        for service in signatureBoundServices {
-            var ok = false
-            if getuid() == 0, let user {
-                // Microphone/Camera live in the user's own TCC database: reset as that user.
-                ok = LocalIdentity.capture("/usr/bin/sudo", ["-n", "-u", user.name, "/usr/bin/tccutil", "reset", service, bundleID]).status == 0
-            }
-            if LocalIdentity.capture("/usr/bin/tccutil", ["reset", service, bundleID]).status == 0 { ok = true }
-            if ok { cleared.append(service) }
+        if let installed = installedOriginal(ofCopy: app, bundleID: bundleID, in: applicationFolders) {
+            print("[resign] signature identity changed, but this is a copy: the privacy entries belong to the installed \(installed.path) and are left alone")
+            return
         }
+        let cleared = signatureBoundServices.filter { clear($0, bundleID) }
         print("[resign] signature identity changed: cleared WeChat's old \(cleared.isEmpty ? "(none could be cleared)" : cleared.joined(separator: " / ")) permission entries;")
         print("[resign] macOS will ask again the first time WeChat records the screen or uses the mic/camera.")
+    }
+
+    static func clearGrant(service: String, bundleID: String) -> Bool {
+        var ok = false
+        if getuid() == 0, let user = LocalIdentity.realUser() {
+            // Microphone/Camera live in the user's own TCC database: reset as that user.
+            ok = LocalIdentity.capture("/usr/bin/sudo", ["-n", "-u", user.name, "/usr/bin/tccutil", "reset", service, bundleID]).status == 0
+        }
+        if LocalIdentity.capture("/usr/bin/tccutil", ["reset", service, bundleID]).status == 0 { ok = true }
+        return ok
+    }
+
+    /// Where installed apps live: for everyone, and for the person this run acts for.
+    static func applicationFolders() -> [URL] {
+        let home = LocalIdentity.realUser()?.home ?? FileManager.default.homeDirectoryForCurrentUser
+        return [URL(fileURLWithPath: "/Applications", isDirectory: true),
+                home.appendingPathComponent("Applications", isDirectory: true)]
+    }
+
+    /// The installed app `app` is a copy of, nil when `app` is the one in use. tccutil only knows
+    /// bundle ids, so a reset for a copy takes the grants of the installed app with the same id.
+    /// An app outside the Applications folders is a copy only if they hold another one with its
+    /// id: someone who keeps their only WeChat on an external disk still needs the reset.
+    /// Compared by file, not by path: links, letter case and /System/Volumes/Data make several
+    /// spellings of one place.
+    static func installedOriginal(ofCopy app: URL, bundleID: String, in applicationFolders: [URL]) -> URL? {
+        func file(_ path: String) -> [UInt64]? {
+            var st = stat()
+            return stat(path, &st) == 0 ? [UInt64(bitPattern: Int64(st.st_dev)), st.st_ino] : nil
+        }
+        let roots = applicationFolders.compactMap { file($0.path) }
+        var folder = app.resolvingSymlinksInPath().path as NSString
+        while folder.length > 1 {
+            folder = folder.deletingLastPathComponent as NSString
+            if let id = file(folder as String), roots.contains(id) { return nil }
+        }
+        let own = file(app.path)
+        return applicationFolders
+            .flatMap { (try? FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil)) ?? [] }
+            .first { $0.pathExtension.lowercased() == "app" && Clone.bundleID(of: $0) == bundleID && file($0.path) != own }
     }
 
 }
